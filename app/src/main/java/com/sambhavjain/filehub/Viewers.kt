@@ -57,11 +57,13 @@ fun ViewerScreen(path: String, nav: Nav) {
     val f = remember(path) { File(path) }
     var info by remember { mutableStateOf(false) }
     var shown by remember(path) { mutableStateOf(f) }
+    val locked = Vault.isViewPath(ctx, path)
+    if (locked) SecureScreen()
     val kind = kindOf(f.extension.lowercase())
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
         BackTopBar(shown.name, { nav.back() }) {
-            IconButton({ Repo.share(ctx, listOf(shown)) }) { Icon(Icons.Filled.Share, "Share") }
-            IconButton({ Repo.openWith(ctx, shown) }) { Icon(Icons.Filled.OpenInNew, "Open with another app") }
+            if (!locked) IconButton({ Repo.share(ctx, listOf(shown)) }) { Icon(Icons.Filled.Share, "Share") }
+            if (!locked) IconButton({ Repo.openWith(ctx, shown) }) { Icon(Icons.Filled.OpenInNew, "Open with another app") }
             IconButton({ info = true }) { Icon(Icons.Filled.Info, "Details") }
         }
     }) { pad ->

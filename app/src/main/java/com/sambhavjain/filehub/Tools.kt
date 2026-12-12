@@ -29,6 +29,7 @@ import java.io.File
 class ToolInfo(val id: String, val title: String, val icon: ImageVector)
 
 val TOOLS = listOf(
+    ToolInfo("formbox", "Form Box", Icons.Filled.Badge),
     ToolInfo("imgcomp", "Compress image", Icons.Filled.Compress),
     ToolInfo("pdfcomp", "Compress PDF", Icons.Filled.Compress),
     ToolInfo("img2pdf", "Image to PDF", Icons.Filled.PictureAsPdf),
@@ -50,7 +51,7 @@ fun ConvertHome(nav: Nav) {
             contentPadding = PaddingValues(bottom = 120.dp, top = 6.dp)) {
             items(TOOLS.size) { n ->
                 val t = TOOLS[n]
-                CandyTile(t.title, null, t.icon, CANDY[n % CANDY.size], n, Modifier.fillMaxWidth()) { nav.go(Route.Tool(t.id)) }
+                CandyTile(t.title, null, t.icon, CANDY[n % CANDY.size], n, Modifier.fillMaxWidth()) { nav.go(if (t.id == "formbox") Route.FormBox else Route.Tool(t.id)) }
             }
         }
     }

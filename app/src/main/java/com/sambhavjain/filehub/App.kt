@@ -45,6 +45,7 @@ sealed class Route {
     data class View(val path: String) : Route()
     object Recycle : Route()
     object Downloads : Route()
+    object FormBox : Route()
     object Large : Route()
     object Junk : Route()
     object Dups : Route()
@@ -65,6 +66,11 @@ fun AppRoot(startFile: String?) {
     val nav = remember { Nav(mutableStateListOf<Route>(Route.Main)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(startFile) { if (startFile != null) nav.go(Route.View(startFile)) }
+    // locked again: leave any opened locked document
+    val ctx = LocalContext.current
+    LaunchedEffect(Vault.unlocked) {
+        if (!Vault.unlocked) while ((nav.stack.last() as? Route.View)?.let { Vault.isViewPath(ctx, it.path) } == true) nav.back()
+    }
     BackHandler(nav.stack.size > 1) { nav.back() }
     val entry = Entry(nav.stack.last(), nav.stack.size)
     androidx.compose.animation.AnimatedContent(entry, transitionSpec = {
@@ -85,6 +91,7 @@ fun AppRoot(startFile: String?) {
             Route.Junk -> JunkScreen(nav)
             Route.Dups -> DupsScreen(nav)
             is Route.Tool -> ToolScreen(r.id, nav)
+            Route.FormBox -> FormBoxScreen(nav)
         }
     }
 }
@@ -169,7 +176,7 @@ fun HomeScreen(nav: Nav) {
                 Spacer(Modifier.width(18.dp))
                 SpeechBubble(Modifier.weight(1f)) {
                     Column {
-                        Text("Hi Sambhav!", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Ink)
+                        Text("Hi there!", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Ink)
                         Text("${formatSize(free)} free", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFFF5C8A))
                     }
                 }
@@ -231,6 +238,7 @@ fun HomeScreen(nav: Nav) {
                 CandyRow("Archives", sub2(Category.ARCHIVES), Icons.Filled.FolderZip, CANDY[1], 6, Modifier.weight(1f), 80.dp) { go(Category.ARCHIVES) }
                 CandyRow("Recycle", "$trash", Icons.Filled.DeleteOutline, CANDY[0], 7, Modifier.weight(1f), 80.dp) { nav.go(Route.Recycle) }
             }
+            CandyRow("Form Box", "Photo, signature, documents", Icons.Filled.Badge, CANDY[3], 8, Modifier.fillMaxWidth().padding(bottom = 12.dp), 80.dp) { nav.go(Route.FormBox) }
             CandyRow("Download link", null, Icons.Filled.CloudDownload, CANDY[4], 8, Modifier.fillMaxWidth(), 70.dp) { nav.go(Route.Downloads) }
             Spacer(Modifier.height(8.dp))
             Text("Recent", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ink, modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
