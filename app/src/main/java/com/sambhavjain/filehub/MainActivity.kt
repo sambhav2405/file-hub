@@ -31,32 +31,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        /*SELFTEST*/ if (intent?.getBooleanExtra("selftest", false) == true) Thread {
-            fun log(s: String) { android.util.Log.i("FHTEST", s) }
-            val dir = java.io.File("/sdcard/FileHubTest")
-            val pic = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", java.io.File(dir, "red.png"))
-            for ((kb, w, h) in listOf(Triple(50, 200, 230), Triple(20, 140, 60), Triple(100, 0, 0))) runCatching {
-                val s = FormResize.run(this, pic, kb, w, h, true)
-                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                contentResolver.openInputStream(s.uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
-                log("resize limit=$kb ${w}x$h -> ${s.size} bytes ${o.outWidth}x${o.outHeight} ${s.name}")
-                contentResolver.delete(s.uri, null, null)
-            }.onFailure { log("resize FAIL $kb $it") }
-            runCatching {
-                val before = Vault.list(this).size
-                val src = java.io.File(dir, "notes.txt")
-                val item = Vault.add(this, androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", src))
-                log("vault add ok, plain text visible in stored file=" + java.io.File(filesDir, "vault/" + item.id).readBytes().toString(Charsets.ISO_8859_1).contains("Hello File Hub"))
-                log("vault view matches=" + Vault.view(this, item).readBytes().contentEquals(src.readBytes()))
-                val out = Vault.takeOut(this, item)
-                log("vault take out ok ${out.name}, matches=" + contentResolver.openInputStream(out.uri)!!.use { it.readBytes() }.contentEquals(src.readBytes()))
-                contentResolver.delete(out.uri, null, null)
-                Vault.remove(this, item)
-                log("vault remove ok=" + (Vault.list(this).size == before) + " original still there=" + src.exists())
-                Vault.wipeViews(this)
-            }.onFailure { log("vault FAIL $it") }
-            log("done")
-        }.start()
+        Updater.check(this, "file-hub", "FileHub.apk")
         Vault.wipeViews(this)
         enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.light(0, 0), navigationBarStyle = androidx.activity.SystemBarStyle.light(0, 0))
         if (intent?.action == Intent.ACTION_VIEW) incoming = intent.data
