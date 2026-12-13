@@ -31,7 +31,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Updater.check(this, "file-hub", "FileHub.apk")
         Vault.wipeViews(this)
         enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.light(0, 0), navigationBarStyle = androidx.activity.SystemBarStyle.light(0, 0))
         if (intent?.action == Intent.ACTION_VIEW) incoming = intent.data
@@ -52,6 +51,11 @@ class MainActivity : ComponentActivity() {
                 } }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Updater.check(this, "file-hub", "FileHub.apk")
     }
 
     override fun onStop() {

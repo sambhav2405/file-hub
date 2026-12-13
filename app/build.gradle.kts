@@ -13,8 +13,8 @@ android {
         applicationId = "com.sambhavjain.filehub"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2"
+        versionCode = 5
+        versionName = "1.3"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     val keys = Properties().apply { rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
