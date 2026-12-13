@@ -240,6 +240,9 @@ fun HomeScreen(nav: Nav) {
             }
             CandyRow("Form Box", "Photo, signature, documents", Icons.Filled.Badge, CANDY[3], 8, Modifier.fillMaxWidth().padding(bottom = 12.dp), 80.dp) { nav.go(Route.FormBox) }
             CandyRow("Download link", null, Icons.Filled.CloudDownload, CANDY[4], 8, Modifier.fillMaxWidth(), 70.dp) { nav.go(Route.Downloads) }
+            CandyRow("Check for update", "v1.2 · In-app GitHub updates", Icons.Filled.SystemUpdate, CANDY[5], 9, Modifier.fillMaxWidth().padding(top = 12.dp), 70.dp) {
+                (ctx as? android.app.Activity)?.let { Updater.check(it, "file-hub", "FileHub.apk", byHand = true) }
+            }
             Spacer(Modifier.height(8.dp))
             Text("Recent", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Ink, modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp))
         }
