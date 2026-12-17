@@ -102,6 +102,17 @@ fun AppRoot(startFile: String?) {
 
 @Composable
 fun MainScreen(nav: Nav, tab: Int, onTab: (Int) -> Unit) {
+    val ctx = LocalContext.current
+    var lastBack by remember { mutableLongStateOf(0L) }
+    // Back: a non-home tab returns to Home; on Home a second press within 2 s exits
+    BackHandler(true) {
+        if (tab != 0) onTab(0)
+        else {
+            val now = System.currentTimeMillis()
+            if (now - lastBack < 2000) (ctx as? android.app.Activity)?.finish()
+            else { lastBack = now; Toast.makeText(ctx, "Press back again to exit", Toast.LENGTH_SHORT).show() }
+        }
+    }
     var dx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().pointerInput(tab) {
         detectHorizontalDragGestures(onDragEnd = {
