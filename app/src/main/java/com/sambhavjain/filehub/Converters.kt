@@ -26,7 +26,7 @@ object Conv {
     fun baseName(n: String) = n.substringBeforeLast('.')
 
     /** Writes a new file into <collection>/File Hub via MediaStore. The original is never touched; duplicates get "(1)". */
-    fun save(ctx: Context, name: String, mime: String, kind: Kind, write: (OutputStream) -> Unit): Saved {
+    fun save(ctx: Context, name: String, mime: String, kind: Kind, sub: String = "", write: (OutputStream) -> Unit): Saved {
         val (collection, dir) = when (kind) {
             Kind.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_PICTURES
             Kind.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_MOVIES
@@ -36,7 +36,7 @@ object Conv {
         val cv = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "$dir/File Hub")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, if (sub.isEmpty()) "$dir/File Hub" else "$dir/File Hub/$sub")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val r = ctx.contentResolver
@@ -324,6 +324,99 @@ object Conv {
             if (pn == 1) throw IllegalStateException("The spreadsheet is empty")
             return save(ctx, baseName(name) + ".pdf", "application/pdf", Kind.PDF) { doc.writeTo(it) }
         } finally { doc.close() }
+    }
+
+    // ---------- zip / unzip ----------
+    /** Packs the chosen files into one ZIP. Same names inside get (1), (2)... so nothing is overwritten. */
+    fun zipFiles(ctx: Context, uris: List<Uri>, onProgress: (Float) -> Unit): Saved {
+        val used = HashSet<String>()
+        fun unique(n: String): String {
+            if (used.add(n)) return n
+            val b = baseName(n); val e = n.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+            var i = 1
+            while (!used.add("$b ($i)$e")) i++
+            return "$b ($i)$e"
+        }
+        val name = (if (uris.size == 1) baseName(nameOf(ctx, uris[0])) else "Files_${uris.size}") + ".zip"
+        return save(ctx, name, "application/zip", Kind.ARCHIVE) { out ->
+            java.util.zip.ZipOutputStream(out.buffered()).use { z ->
+                uris.forEachIndexed { i, u ->
+                    z.putNextEntry(java.util.zip.ZipEntry(unique(nameOf(ctx, u).replace('/', '_'))))
+                    ctx.contentResolver.openInputStream(u)!!.use { it.copyTo(z) }
+                    z.closeEntry()
+                    onProgress((i + 1f) / uris.size)
+                }
+            }
+        }
+    }
+
+    /** Safe relative path of a zip entry: no "..", no absolute paths (zip-slip). Null = skip. */
+    fun safeEntryPath(raw: String): String? {
+        val parts = raw.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }
+        if (parts.isEmpty() || parts.any { it == ".." }) return null
+        return parts.joinToString("/")
+    }
+
+    fun unzip(ctx: Context, uri: Uri, onProgress: (Float) -> Unit): List<Saved> {
+        val total = sizeOf(ctx, uri).coerceAtLeast(1)
+        val folder = baseName(nameOf(ctx, uri)).replace('/', '_').ifBlank { "Unzipped" }
+        val out = ArrayList<Saved>()
+        var written = 0L; var read = 0L
+        val counted = object : java.io.FilterInputStream(ctx.contentResolver.openInputStream(uri)!!) {
+            override fun read(): Int = super.read().also { if (it >= 0) read++ }
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) read += it }
+        }
+        java.util.zip.ZipInputStream(counted.buffered()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (e.isDirectory) continue
+                val rel = safeEntryPath(e.name) ?: continue
+                if (out.size >= 5000) throw IllegalStateException("This archive has too many files")
+                val fname = rel.substringAfterLast('/')
+                val subDir = rel.substringBeforeLast('/', "")
+                val kind = kindOf(fname.substringAfterLast('.', "").lowercase()).let { if (it == Kind.FOLDER) Kind.OTHER else it }
+                val saved = save(ctx, fname, mimeOf(fname).let { if (it == "*/*") "application/octet-stream" else it }, kind, if (subDir.isEmpty()) folder else "$folder/$subDir") { o ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = z.read(buf); if (n < 0) break
+                        written += n
+                        if (written > 4L * 1024 * 1024 * 1024) throw IllegalStateException("Archive is too large to extract")
+                        o.write(buf, 0, n)
+                    }
+                }
+                out += saved
+                onProgress((read.toFloat() / total).coerceIn(0f, 1f))
+            }
+        }
+        if (out.isEmpty()) throw IllegalStateException("Nothing to extract. Only ZIP files are supported")
+        return out
+    }
+
+    // ---------- image to text ----------
+    fun imagesToText(ctx: Context, uris: List<Uri>, onProgress: (Float) -> Unit): Saved {
+        val rec = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+        try {
+            val text = StringBuilder()
+            uris.forEachIndexed { i, u ->
+                val bmp = decode(ctx, u, 3000)
+                val res = com.google.android.gms.tasks.Tasks.await(rec.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)))
+                bmp.recycle()
+                if (uris.size > 1) text.append("--- ").append(nameOf(ctx, u)).append(" ---\n")
+                text.append(res.textBlocks.joinToString("\n") { b -> b.lines.joinToString("\n") { it.text } }).append("\n\n")
+                onProgress((i + 1f) / uris.size)
+            }
+            if (text.isBlank()) throw IllegalStateException("No text found in the image")
+            val name = (if (uris.size == 1) baseName(nameOf(ctx, uris[0])) else "Text_${uris.size}_images") + ".txt"
+            return save(ctx, name, "text/plain", Kind.TEXT) { it.write(text.toString().trim().toByteArray()) }
+        } finally { rec.close() }
+    }
+
+    /** Text of PPTX slides, ODT / ODP text and RTF, as plain text for the PDF. */
+    fun otherDocText(f: File): String = when (f.extension.lowercase()) {
+        "pptx" -> Pptx.text(f)
+        "odt", "odp", "ods" -> OpenDoc.text(f)
+        "rtf" -> Rtf.text(f.readText())
+        else -> throw IllegalArgumentException("Not supported")
     }
 
     fun copyToCache(ctx: Context, uri: Uri): File {

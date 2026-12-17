@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Vault.wipeViews(this)
+        Look.init(this)
         enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.light(0, 0), navigationBarStyle = androidx.activity.SystemBarStyle.light(0, 0))
         if (intent?.action == Intent.ACTION_VIEW) incoming = intent.data
         setContent {

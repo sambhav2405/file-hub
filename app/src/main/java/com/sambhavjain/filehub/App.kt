@@ -49,6 +49,8 @@ sealed class Route {
     object Large : Route()
     object Junk : Route()
     object Dups : Route()
+    object Look : Route()
+    object About : Route()
     data class Tool(val id: String) : Route()
 }
 
@@ -92,6 +94,8 @@ fun AppRoot(startFile: String?) {
             Route.Dups -> DupsScreen(nav)
             is Route.Tool -> ToolScreen(r.id, nav)
             Route.FormBox -> FormBoxScreen(nav)
+            Route.Look -> LookScreen(nav)
+            Route.About -> AboutScreen(nav)
         }
     }
 }
@@ -101,7 +105,8 @@ fun MainScreen(nav: Nav, tab: Int, onTab: (Int) -> Unit) {
     var dx by remember { mutableFloatStateOf(0f) }
     Box(Modifier.fillMaxSize().pointerInput(tab) {
         detectHorizontalDragGestures(onDragEnd = {
-            if (dx < -140f && tab < 3) onTab(tab + 1) else if (dx > 140f && tab > 0) onTab(tab - 1)
+            val o = if (Look.style == Look.DIAL) listOf(0, 1, 2, 3) else Look.order; val k = o.indexOf(tab)
+            if (dx < -140f && k in 0 until o.lastIndex) onTab(o[k + 1]) else if (dx > 140f && k > 0) onTab(o[k - 1])
             dx = 0f
         }, onDragCancel = { dx = 0f }) { _, d -> dx += d }
     }) {
@@ -118,34 +123,37 @@ fun MainScreen(nav: Nav, tab: Int, onTab: (Int) -> Unit) {
                 else -> ConvertHome(nav)
             }
         }
-        DialMenu(tab, onTab, { nav.go(it) }, Modifier.fillMaxSize())
+        when (Look.style) {
+            Look.DIAL -> DialMenu(tab, onTab, { nav.go(it) }, Modifier.fillMaxSize())
+            Look.FLOATING -> FloatingBar(tab, onTab, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
+            else -> ClassicBar(tab, onTab, Modifier.align(Alignment.BottomCenter))
+        }
     }
 }
 
 @Composable
 fun FloatingBar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val tabs = listOf(Triple("Home", Icons.Filled.Home, 0), Triple("Browse", Icons.Filled.Folder, 4), Triple("Clean", Icons.Filled.AutoAwesome, 3), Triple("Tools", Icons.Filled.Apps, 5))
-    val selW = 122.dp; val oth = 56.dp
-    val widths = tabs.indices.map { androidx.compose.animation.core.animateDpAsState(if (tab == it) selW else oth, androidx.compose.animation.core.spring(0.7f, 400f), label = "w$it").value }
-    val target = oth * tab
-    val x by androidx.compose.animation.core.animateDpAsState(target, androidx.compose.animation.core.spring(0.5f, 240f), label = "x")
-    val dist = kotlin.math.abs((x - target).value)
-    val c = CANDY[tabs[tab].third]
+    val ids = Look.order.ifEmpty { listOf(0) }
+    val candyOf = listOf(4, 2, 3, 1)
+    val selW = if (Look.labels) 122.dp else 56.dp; val oth = 56.dp
+    val pos = ids.indexOf(tab).coerceAtLeast(0)
+    val widths = ids.indices.map { androidx.compose.animation.core.animateDpAsState(if (pos == it) selW else oth, androidx.compose.animation.core.spring(0.7f, 400f), label = "w$it").value }
+    val x by androidx.compose.animation.core.animateDpAsState(oth * pos, androidx.compose.animation.core.spring(0.5f, 240f), label = "x")
+    val c = CANDY[candyOf[ids[pos]]]
     val top by androidx.compose.animation.animateColorAsState(c.top, androidx.compose.animation.core.tween(380), label = "t")
     val bot by androidx.compose.animation.animateColorAsState(c.bottom, androidx.compose.animation.core.tween(380), label = "b")
     val deep by androidx.compose.animation.animateColorAsState(c.deep, androidx.compose.animation.core.tween(380), label = "d")
     Box(modifier.glass(RoundedCornerShape(36.dp), 0.85f).padding(8.dp)) {
-        Box(Modifier.offset(x = x).width(selW).height(52.dp)
-            .graphicsLayer { val st = 1f + (dist / 160f).coerceAtMost(0.28f); scaleX = st; scaleY = 1f / kotlin.math.sqrt(st) }
-            .clay(Candy(top, bot, deep), RoundedCornerShape(26.dp)))
+        Box(Modifier.offset(x = x).width(selW).height(52.dp).clay(Candy(top, bot, deep), RoundedCornerShape(26.dp)))
         Row {
-            tabs.forEachIndexed { i, t ->
-                val frac = ((widths[i] - oth) / (selW - oth)).coerceIn(0f, 1f)
-                val tint by androidx.compose.animation.animateColorAsState(if (tab == i) deep else MaterialTheme.colorScheme.onSurfaceVariant, androidx.compose.animation.core.tween(300), label = "i$i")
-                Box(Modifier.width(widths[i]).height(52.dp).clip(RoundedCornerShape(26.dp)).bounceClick { onTab(i) }, contentAlignment = Alignment.Center) {
+            ids.forEachIndexed { i, id ->
+                val t = Look.TABS[id]
+                val frac = ((widths[i] - oth) / (selW - oth).coerceAtLeast(1.dp)).coerceIn(0f, 1f)
+                val tint = if (pos == i) deep else MaterialTheme.colorScheme.onSurfaceVariant
+                Box(Modifier.width(widths[i]).height(52.dp).clip(RoundedCornerShape(26.dp)).bounceClick { onTab(id) }, contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(t.second, t.first, tint = tint, modifier = Modifier.size(24.dp).graphicsLayer { val k = 1f + 0.15f * frac; scaleX = k; scaleY = k; rotationZ = -12f * (1f - frac) * 0f })
-                        if (frac > 0.05f) Text(t.first, color = deep, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false,
+                        Icon(t.icon, t.name, tint = tint, modifier = Modifier.size(24.dp))
+                        if (Look.labels && frac > 0.05f) Text(t.name, color = deep, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false,
                             modifier = Modifier.padding(start = 6.dp).graphicsLayer { alpha = frac })
                     }
                 }
@@ -180,6 +188,7 @@ fun HomeScreen(nav: Nav) {
                         Text("${formatSize(free)} free", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFFF5C8A))
                     }
                 }
+                IconButton({ nav.go(Route.Look) }) { Icon(Icons.Filled.Tune, "Look settings") }
             }
             OutlinedTextField(q, { q = it }, singleLine = true, shape = RoundedCornerShape(28.dp),
                 placeholder = { Text("Search") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
@@ -238,9 +247,7 @@ fun HomeScreen(nav: Nav) {
                 CandyRow("Archives", sub2(Category.ARCHIVES), Icons.Filled.FolderZip, CANDY[1], 6, Modifier.weight(1f), 80.dp) { go(Category.ARCHIVES) }
                 CandyRow("Recycle", "$trash", Icons.Filled.DeleteOutline, CANDY[0], 7, Modifier.weight(1f), 80.dp) { nav.go(Route.Recycle) }
             }
-            CandyRow("Form Box", "Photo, signature, documents", Icons.Filled.Badge, CANDY[3], 8, Modifier.fillMaxWidth().padding(bottom = 12.dp), 80.dp) { nav.go(Route.FormBox) }
-            CandyRow("Download link", null, Icons.Filled.CloudDownload, CANDY[4], 8, Modifier.fillMaxWidth(), 70.dp) { nav.go(Route.Downloads) }
-            CandyRow("Check for update", "v1.2 · In-app GitHub updates", Icons.Filled.SystemUpdate, CANDY[5], 9, Modifier.fillMaxWidth().padding(top = 12.dp), 70.dp) {
+            CandyRow("Check for update", "In-app GitHub updates", Icons.Filled.SystemUpdate, CANDY[5], 9, Modifier.fillMaxWidth(), 70.dp) {
                 (ctx as? android.app.Activity)?.let { Updater.check(it, "file-hub", "FileHub.apk", byHand = true) }
             }
             Spacer(Modifier.height(8.dp))

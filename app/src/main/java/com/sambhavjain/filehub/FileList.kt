@@ -55,7 +55,7 @@ fun FileListScreen(
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val selected = remember { mutableStateListOf<String>() }
+    val selected = remember(title) { mutableStateListOf<String>() }
     var sort by rememberSaveable { mutableIntStateOf(1) }       // 0 name 1 date 2 size 3 type
     var asc by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -77,8 +77,14 @@ fun FileListScreen(
         val s = l.sortedWith(if (asc) cmp else cmp.reversed())
         s.sortedByDescending { it.isDir }
     }
+    // Selection belongs to the folder it was made in. The same screen is reused when you open another folder,
+    // search, or the list reloads, so drop anything that is no longer part of this list (it used to stay "selected" invisibly).
+    LaunchedEffect(items) {
+        val alive = items?.mapTo(HashSet()) { it.path }
+        if (alive == null) selected.clear() else selected.retainAll(alive)
+    }
     val sel = shown.filter { it.path in selected }
-    val selecting = selected.isNotEmpty()
+    val selecting = sel.isNotEmpty()
     BackHandlerCompat(selecting) { selected.clear() }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
@@ -164,7 +170,7 @@ fun FileListScreen(
                     }
                     items(shown, key = { it.path }) { it ->
                         val on = it.path in selected
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        Row(Modifier.fillMaxWidth().padding(vertical = if (Look.compact) 1.dp else 4.dp)
                             .combinedClickable(onClick = { if (selecting) toggle(it) else onOpen(it) }, onLongClick = { toggle(it) })
                             .glass(RoundedCornerShape(22.dp), if (on) 0.95f else 0.62f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Thumb(it); Spacer(Modifier.width(12.dp))
