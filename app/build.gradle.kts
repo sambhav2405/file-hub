@@ -13,8 +13,8 @@ android {
         applicationId = "com.sambhavjain.filehub"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.4"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     val keys = Properties().apply { rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
@@ -56,6 +56,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Image to text (OCR) runs on the phone, nothing is uploaded
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("io.coil-kt:coil-video:2.7.0")
     val media3 = "1.5.1"
     for (m in listOf("exoplayer", "ui", "transformer", "effect", "common"))

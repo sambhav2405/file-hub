@@ -367,3 +367,85 @@ fun InputStream.readUpTo(n: Int): ByteArray {
     while (left > 0) { val r = read(buf, 0, minOf(buf.size, left)); if (r < 0) break; out.write(buf, 0, r); left -= r }
     return out.toByteArray()
 }
+
+
+/** PowerPoint (.pptx): the text of every slide in order. Pictures and layout are not kept. */
+object Pptx {
+    fun text(f: File): String = ZipFile(f).use { z ->
+        val slides = z.entries().asSequence().map { it.name }
+            .filter { Regex("""ppt/slides/slide\d+\.xml""").matches(it) }
+            .sortedBy { Regex("""\d+""").find(it.substringAfterLast('/'))!!.value.toInt() }.toList()
+        if (slides.isEmpty()) throw IllegalArgumentException("No slides found")
+        val sb = StringBuilder()
+        slides.forEachIndexed { i, n ->
+            sb.append("Slide ").append(i + 1).append("\n")
+            val p = parserOf(z.getInputStream(z.getEntry(n)))
+            var inT = false
+            while (true) {
+                when (p.next()) {
+                    XmlPullParser.START_TAG -> if (p.name == "t") inT = true
+                    XmlPullParser.TEXT -> if (inT) sb.append(p.text)
+                    XmlPullParser.END_TAG -> { if (p.name == "t") inT = false else if (p.name == "p") sb.append('\n') }
+                    XmlPullParser.END_DOCUMENT -> break
+                }
+            }
+            sb.append("\n")
+        }
+        sb.toString().trim()
+    }
+}
+
+/** OpenDocument text / presentation / spreadsheet: paragraphs of content.xml. */
+object OpenDoc {
+    fun text(f: File): String = ZipFile(f).use { z ->
+        val e = z.getEntry("content.xml") ?: throw IllegalArgumentException("Not an OpenDocument file")
+        val p = parserOf(z.getInputStream(e))
+        val sb = StringBuilder()
+        var depth = 0
+        while (true) {
+            when (p.next()) {
+                XmlPullParser.START_TAG -> when (p.name) { "p", "h" -> depth++; "tab" -> sb.append('\t'); "line-break" -> sb.append('\n'); "s" -> sb.append(' ') }
+                XmlPullParser.TEXT -> if (depth > 0) sb.append(p.text)
+                XmlPullParser.END_TAG -> if (p.name == "p" || p.name == "h") { depth--; sb.append('\n') } else if (p.name == "table-cell") sb.append('\t')
+                XmlPullParser.END_DOCUMENT -> break
+            }
+        }
+        sb.toString().trim()
+    }
+}
+
+/** Very small RTF reader: keeps the words, drops the formatting codes. */
+object Rtf {
+    fun text(rtf: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        var skip = 0 // depth of a {\*...} or font / color table group we ignore
+        var depth = 0
+        val ignored = ArrayDeque<Int>()
+        while (i < rtf.length) {
+            val c = rtf[i]
+            when {
+                c == '{' -> { depth++; i++
+                    if (rtf.startsWith("\\*", i) || rtf.startsWith("\\fonttbl", i) || rtf.startsWith("\\colortbl", i) || rtf.startsWith("\\stylesheet", i) || rtf.startsWith("\\info", i) || rtf.startsWith("\\pict", i)) { ignored.addLast(depth); skip++ } }
+                c == '}' -> { if (ignored.isNotEmpty() && ignored.last() == depth) { ignored.removeLast(); skip-- }; depth--; i++ }
+                c == '\\' -> {
+                    i++
+                    if (i >= rtf.length) break
+                    val d = rtf[i]
+                    if (d == '\'' && i + 2 < rtf.length) { rtf.substring(i + 1, i + 3).toIntOrNull(16)?.let { if (skip == 0) sb.append(it.toChar()) }; i += 3 }
+                    else if (d.isLetter()) {
+                        var j = i; while (j < rtf.length && rtf[j].isLetter()) j++
+                        val word = rtf.substring(i, j)
+                        var k = j; if (k < rtf.length && (rtf[k] == '-' || rtf[k].isDigit())) { k++; while (k < rtf.length && rtf[k].isDigit()) k++ }
+                        if (skip == 0) when (word) { "par", "line" -> sb.append('\n'); "tab" -> sb.append('\t'); "u" -> rtf.substring(j, k).toIntOrNull()?.let { sb.append((if (it < 0) it + 65536 else it).toChar()) } }
+                        i = if (k < rtf.length && rtf[k] == ' ') k + 1 else k
+                        if (word == "u" && i < rtf.length) i++ // the fallback character after \uN
+                    } else { if (skip == 0 && (d == '{' || d == '}' || d == '\\')) sb.append(d); i++ }
+                }
+                c == '\r' || c == '\n' -> i++
+                else -> { if (skip == 0) sb.append(c); i++ }
+            }
+        }
+        return sb.toString().trim()
+    }
+}

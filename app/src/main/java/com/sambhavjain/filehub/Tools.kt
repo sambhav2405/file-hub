@@ -40,7 +40,19 @@ val TOOLS = listOf(
     ToolInfo("pdfsplit", "Split PDF", Icons.Filled.CallSplit),
     ToolInfo("video", "Video to MP4", Icons.Filled.Movie),
     ToolInfo("audio", "Get audio", Icons.Filled.MusicNote),
+    ToolInfo("zip", "Zip files", Icons.Filled.FolderZip),
+    ToolInfo("unzip", "Unzip", Icons.Filled.Unarchive),
+    ToolInfo("ocr", "Image to text", Icons.Filled.TextFields),
 )
+
+/** A "compress" that made the file bigger is no use: remove it and say so. */
+private fun shrinkOnly(ctx: android.content.Context, out: List<Saved>, before: Long): List<Saved> {
+    if (before > 0 && out.isNotEmpty() && out.sumOf { it.size } >= before) {
+        out.forEach { runCatching { ctx.contentResolver.delete(it.uri, null, null) } }
+        throw IllegalStateException("This file is already as small as it gets. Compressing would make it bigger. Try a lower quality or smaller size.")
+    }
+    return out
+}
 
 @Composable
 fun ConvertHome(nav: Nav) {
@@ -141,9 +153,9 @@ fun ToolScreen(id: String, nav: Nav) {
     var quality by remember { mutableFloatStateOf(85f) }
     var pages by remember { mutableStateOf("") }
     var pageCount by remember { mutableIntStateOf(0) }
-    val multi = id in setOf("img2pdf", "imgconv", "imgcomp", "pdfmerge")
+    val multi = id in setOf("img2pdf", "imgconv", "imgcomp", "pdfmerge", "zip", "ocr")
     val mimes = when (id) {
-        "img2pdf", "imgconv", "imgcomp" -> arrayOf("image/*")
+        "img2pdf", "imgconv", "imgcomp", "ocr" -> arrayOf("image/*")
         "pdf2img", "pdfmerge", "pdfsplit", "pdfcomp" -> arrayOf("application/pdf")
         "video" -> arrayOf("video/*")
         "audio" -> arrayOf("video/*", "audio/*")
@@ -197,6 +209,10 @@ fun ToolScreen(id: String, nav: Nav) {
                 }
                 "video" -> Options("Size", listOf("Original", "1080p", "720p", "480p"), o1) { o1 = it }
                 "audio" -> Text("M4A", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                "zip" -> Text("Pick any files. They are packed into one ZIP in Documents/File Hub.", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                "unzip" -> Text("Pick a ZIP. Files are extracted into a folder in File Hub.", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                "ocr" -> Text("Reads English text from photos, screenshots and scans, on this phone. Result is a .txt file.", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                "doc2pdf" -> Text("DOCX, XLSX, CSV, PPTX (text), ODT, RTF and text files. Old .doc / .xls / .ppt: save them as the new format first.", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Spacer(Modifier.height(20.dp))
@@ -212,8 +228,11 @@ fun ToolScreen(id: String, nav: Nav) {
                 when (id) {
                     "img2pdf" -> r.run { listOf(Conv.imagesToPdf(ctx, ul, Conv.PageSize.entries[o1], intArrayOf(0, 18, 36)[o2], intArrayOf(2400, 1600, 1000)[o3], prog)) }
                     "pdf2img" -> r.run { Conv.pdfToImages(ctx, ul[0], pages, o1 == 1, intArrayOf(100, 150, 220)[o2], prog) }
-                    "imgcomp" -> r.run { ul.mapIndexed { i, u -> Conv.convertImage(ctx, u, listOf("JPG", "WebP")[o1], quality.toInt(), intArrayOf(0, 3000, 2000, 1080, 720)[o2], "_small").also { prog((i + 1f) / ul.size) } } }
-                    "pdfcomp" -> r.run { listOf(Conv.pdfPagesToPdf(ctx, listOf(ul[0] to ""), o1, Conv.baseName(Conv.nameOf(ctx, ul[0])) + "_small.pdf", prog)) }
+                    "imgcomp" -> r.run { shrinkOnly(ctx, ul.mapIndexed { i, u -> Conv.convertImage(ctx, u, listOf("JPG", "WebP")[o1], quality.toInt(), intArrayOf(0, 3000, 2000, 1080, 720)[o2], "_small").also { prog((i + 1f) / ul.size) } }, r.before) }
+                    "pdfcomp" -> r.run { shrinkOnly(ctx, listOf(Conv.pdfPagesToPdf(ctx, listOf(ul[0] to ""), o1, Conv.baseName(Conv.nameOf(ctx, ul[0])) + "_small.pdf", prog)), r.before) }
+                    "zip" -> r.run { listOf(Conv.zipFiles(ctx, ul, prog)) }
+                    "unzip" -> r.run { Conv.unzip(ctx, ul[0], prog) }
+                    "ocr" -> r.run { listOf(Conv.imagesToText(ctx, ul, prog)) }
                     "imgconv" -> r.run { ul.mapIndexed { i, u -> Conv.convertImage(ctx, u, listOf("JPG", "PNG", "WebP")[o1], quality.toInt(), intArrayOf(0, 3000, 2000, 1080, 720)[o2]).also { prog((i + 1f) / ul.size) } } }
                     "doc2pdf" -> r.run {
                         val name = Conv.nameOf(ctx, ul[0]); val ext = name.substringAfterLast('.', "").lowercase()
@@ -222,8 +241,10 @@ fun ToolScreen(id: String, nav: Nav) {
                             "xlsx", "csv" -> listOf(Conv.sheetsToPdf(ctx, Conv.copyToCache(ctx, ul[0]), name, prog))
                             "txt", "md", "log", "json", "xml", "html", "htm", "ini", "yml", "yaml", "srt" ->
                                 listOf(Conv.textToPdf(ctx, ctx.contentResolver.openInputStream(ul[0])!!.use { it.readBytes() }.toString(Charsets.UTF_8), name))
-                            "doc", "xls", "ppt", "pptx" -> throw IllegalArgumentException("Not supported")
-                            else -> throw IllegalArgumentException("Not supported")
+                            "pptx", "odt", "odp", "ods", "rtf" ->
+                                listOf(Conv.textToPdf(ctx, Conv.otherDocText(Conv.copyToCache(ctx, ul[0])), name))
+                            "doc", "xls", "ppt" -> throw IllegalArgumentException("Old .$ext files can't be read. Open it in its app, save as ${if (ext == "doc") "DOCX" else if (ext == "xls") "XLSX" else "PPTX"}, then try again.")
+                            else -> throw IllegalArgumentException("This file type is not supported")
                         }.also { File(ctx.cacheDir, "in").deleteRecursively() }
                     }
                     "pdfmerge" -> r.run {

@@ -77,8 +77,14 @@ fun FileListScreen(
         val s = l.sortedWith(if (asc) cmp else cmp.reversed())
         s.sortedByDescending { it.isDir }
     }
+    // Selection belongs to the folder it was made in. The same screen is reused when you open another folder,
+    // search, or the list reloads, so drop anything that is no longer part of this list (it used to stay "selected" invisibly).
+    LaunchedEffect(items) {
+        val alive = items?.mapTo(HashSet()) { it.path }
+        if (alive == null) selected.clear() else selected.retainAll(alive)
+    }
     val sel = shown.filter { it.path in selected }
-    val selecting = selected.isNotEmpty()
+    val selecting = sel.isNotEmpty()
     BackHandlerCompat(selecting) { selected.clear() }
 
     fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
